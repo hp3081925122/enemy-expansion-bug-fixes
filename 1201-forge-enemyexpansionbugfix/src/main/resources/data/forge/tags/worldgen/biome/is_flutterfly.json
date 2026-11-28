@@ -1,0 +1,11 @@
+{
+  "replace": true,
+  "values": [
+    "#minecraft:is_forest",
+    {
+      "id": "#forge:is_magical",
+      "required": false
+    },
+    "#forge:is_dense"
+  ]
+}
