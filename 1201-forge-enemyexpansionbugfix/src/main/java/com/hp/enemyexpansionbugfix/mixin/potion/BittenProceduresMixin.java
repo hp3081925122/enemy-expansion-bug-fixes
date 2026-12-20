@@ -13,7 +13,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.TagKey;
-import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -54,7 +53,7 @@ public final class BittenProceduresMixin {
             }
             if (world instanceof Level level && level.isDay()
                     && world.canSeeSkyFromBelowWater(BlockPos.containing(x, y, z))) {
-                EeBugFixHelper.refreshEffectIfNeeded(living, MobEffects.WEAKNESS, 60, 0, false, false, 20);
+                    ((EeBugFixHelper.EffectTick) living).eeBugFix$deferWeakness();
             }
         }
     }
@@ -88,18 +87,22 @@ public final class BittenProceduresMixin {
             if (!EeBugFixHelper.tryAcquireOneShotLock(entity)) {
                 return;
             }
-            BlockPos pos = BlockPos.containing(entity.getX(), entity.getY(), entity.getZ());
-            Entity spawned = EnemyexpansionModEntities.VAMPBITER.get().spawn(serverLevel, pos, MobSpawnType.MOB_SUMMONED);
-            if (spawned == null) {
-                return;
+            try {
+                BlockPos pos = BlockPos.containing(entity.getX(), entity.getY(), entity.getZ());
+                Entity spawned = EnemyexpansionModEntities.VAMPBITER.get().spawn(serverLevel, pos, MobSpawnType.MOB_SUMMONED);
+                if (!EeBugFixHelper.hasJoinedLevel(serverLevel, spawned)) {
+                    return;
+                }
+                spawned.setDeltaMovement(0.0, 0.0, 0.0);
+                SoundEvent convertSound = ForgeRegistries.SOUND_EVENTS.getValue(
+                        new ResourceLocation("entity.zombie_villager.converted"));
+                if (convertSound != null) {
+                    serverLevel.playSound(null, pos, convertSound, SoundSource.HOSTILE, 1.0F, 1.0F);
+                }
+                entity.discard();
+            } finally {
+                EeBugFixHelper.releaseOneShotLock(entity);
             }
-            spawned.setDeltaMovement(0.0, 0.0, 0.0);
-            SoundEvent convertSound = ForgeRegistries.SOUND_EVENTS.getValue(
-                    new ResourceLocation("entity.zombie_villager.converted"));
-            if (convertSound != null) {
-                serverLevel.playSound(null, pos, convertSound, SoundSource.HOSTILE, 1.0F, 1.0F);
-            }
-            entity.discard();
         }
     }
 }

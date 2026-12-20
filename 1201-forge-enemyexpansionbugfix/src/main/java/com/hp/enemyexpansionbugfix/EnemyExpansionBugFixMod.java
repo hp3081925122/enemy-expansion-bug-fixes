@@ -2,6 +2,7 @@ package com.hp.enemyexpansionbugfix;
 
 import com.hp.enemyexpansionbugfix.config.EeBugFixConfig;
 import com.hp.enemyexpansionbugfix.helper.EeBugFixHelper;
+import com.hp.enemyexpansionbugfix.helper.EeCombatHelper;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.packs.PackType;
@@ -40,6 +41,7 @@ public final class EnemyExpansionBugFixMod {
         IEventBus modBus = FMLJavaModLoadingContext.get().getModEventBus();
         modBus.addListener(this::onAddPackFinders);
 
+        MinecraftForge.EVENT_BUS.addListener(EeCombatHelper::onChangeTarget);
         MinecraftForge.EVENT_BUS.addListener(this::onServerStarted);
         MinecraftForge.EVENT_BUS.addListener(this::onServerStopped);
     }

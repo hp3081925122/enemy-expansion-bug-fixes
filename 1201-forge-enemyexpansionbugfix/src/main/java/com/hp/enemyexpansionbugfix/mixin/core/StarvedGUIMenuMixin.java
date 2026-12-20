@@ -9,6 +9,8 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ContainerLevelAccess;
 import net.minecraft.world.inventory.MenuType;
+import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import org.spongepowered.asm.mixin.Final;
@@ -16,6 +18,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
@@ -94,6 +97,17 @@ public abstract class StarvedGUIMenuMixin extends AbstractContainerMenu {
             return;
         }
         cir.setReturnValue(false);
+    }
+
+    // 只有合并到已有栈的分支误传了旧物品，空槽分支保留原调用。
+    @Redirect(method = "moveItemStackTo", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/world/inventory/Slot;mayPlace(Lnet/minecraft/world/item/ItemStack;)Z", ordinal = 0))
+    private boolean eebugfix$checkIncomingStack(Slot slot, ItemStack existing, ItemStack moving,
+                                                int start, int end, boolean reverse) {
+        if (!EeBugFixConfig.isCoreFixesEnabled()) {
+            return slot.mayPlace(existing);
+        }
+        return !existing.isEmpty() && slot.mayPlace(moving);
     }
 
     @Inject(method = "slotChanged", at = @At("HEAD"), cancellable = true, remap = false)

@@ -1,6 +1,7 @@
 package com.hp.enemyexpansionbugfix.mixin.entity;
 
 import com.hp.enemyexpansionbugfix.config.EeBugFixConfig;
+import com.hp.enemyexpansionbugfix.helper.EeBugFixHelper;
 import net.mcreator.enemyexpansion.entity.TarantulaEntity;
 import net.mcreator.enemyexpansion.init.EnemyexpansionModItems;
 import net.mcreator.enemyexpansion.procedures.TarantulaRideProcedure;
@@ -77,16 +78,21 @@ public abstract class TarantulaEntityFixMixin extends Spider {
             cir.setReturnValue(InteractionResult.PASS);
             return;
         }
-        // 手持黄蜂胸甲优先进入喂食过程，不强行 startRiding
-        boolean holdingThorax = itemstack.is(EnemyexpansionModItems.WASP_THORAX.get())
-                || sourceentity.getMainHandItem().is(EnemyexpansionModItems.WASP_THORAX.get());
-        if (!holdingThorax && !this.level().isClientSide()) {
-            sourceentity.startRiding(this);
+        if (itemstack.is(EnemyexpansionModItems.WASP_THORAX.get())) {
+            TarantulaRideProcedure.execute(this.level(), this.getX(), this.getY(), this.getZ(), this, sourceentity, itemstack);
+        } else if (hand == InteractionHand.MAIN_HAND && sourceentity.getOffhandItem().is(EnemyexpansionModItems.WASP_THORAX.get())) {
+            cir.setReturnValue(InteractionResult.PASS);
+            return;
+        } else if (!this.level().isClientSide()) {
+            if (!sourceentity.startRiding(this)) {
+                cir.setReturnValue(InteractionResult.PASS);
+                return;
+            }
             if (this.getTarget() == sourceentity) {
                 this.setTarget(null);
             }
+            EeBugFixHelper.grantAdvancementSafely(sourceentity, "enemyexpansion:tarancher");
         }
-        TarantulaRideProcedure.execute(this.level(), this.getX(), this.getY(), this.getZ(), this, sourceentity, itemstack);
         cir.setReturnValue(InteractionResult.sidedSuccess(this.level().isClientSide()));
     }
 }

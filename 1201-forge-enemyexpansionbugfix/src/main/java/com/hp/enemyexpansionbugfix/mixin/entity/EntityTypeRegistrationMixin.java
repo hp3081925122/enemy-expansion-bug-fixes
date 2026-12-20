@@ -1,6 +1,5 @@
 package com.hp.enemyexpansionbugfix.mixin.entity;
 
-import com.hp.enemyexpansionbugfix.config.EeBugFixConfig;
 import com.hp.enemyexpansionbugfix.helper.EeEntityRegistrationHelper;
 import net.mcreator.enemyexpansion.init.EnemyexpansionModEntities;
 import net.minecraft.world.entity.Entity;
@@ -25,7 +24,7 @@ public abstract class EntityTypeRegistrationMixin {
             EntityType.Builder<T> entityTypeBuilder,
             CallbackInfoReturnable<RegistryObject<EntityType<T>>> cir
     ) {
-        if (!EeBugFixConfig.isEntityAndAiFixesEnabled() || registryName == null || entityTypeBuilder == null) {
+        if (!EeEntityRegistrationHelper.ENTITY_FIXES_AT_STARTUP || registryName == null || entityTypeBuilder == null) {
             return;
         }
         EntityTypeBuilderAccessor accessor = (EntityTypeBuilderAccessor) entityTypeBuilder;

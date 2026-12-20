@@ -14,7 +14,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * 修复 MCR-29②：为 FlutterflyEntity 与 LadybugEntity 的 die() 死亡回调补充 isDeadOrDying() 守卫，
+ * 修复 MCR-29②：为 FlutterflyEntity 与 LadybugEntity 的 die() 死亡回调确认死亡状态确实发生变化，
  * 避免死亡事件被其他模组取消时仍触发 FlutterflyKilledProcedure 免费清凋灵并给予生命恢复。
  */
 @Mixin({
@@ -32,8 +32,9 @@ public abstract class EntityDieGuardMixin extends Monster {
         if (!EeBugFixConfig.isEntityAndAiFixesEnabled()) {
             return;
         }
+        boolean wasDead = this.dead;
         super.die(source);
-        if (this.isDeadOrDying() && source != null) {
+        if (!wasDead && this.dead && source != null) {
             FlutterflyKilledProcedure.execute(source.getEntity());
         }
         ci.cancel();

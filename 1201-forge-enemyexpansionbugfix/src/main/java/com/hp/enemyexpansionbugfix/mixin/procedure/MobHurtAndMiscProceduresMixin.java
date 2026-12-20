@@ -7,7 +7,6 @@ import net.mcreator.enemyexpansion.EnemyexpansionMod;
 import net.mcreator.enemyexpansion.entity.CrawlerEntity;
 import net.mcreator.enemyexpansion.entity.EquestrianEntity;
 import net.mcreator.enemyexpansion.entity.LadybugEntity;
-import net.mcreator.enemyexpansion.entity.ScorpionEntity;
 import net.mcreator.enemyexpansion.entity.SluggerEntity;
 import net.mcreator.enemyexpansion.entity.StarvedEntity;
 import net.mcreator.enemyexpansion.entity.WaspEntity;
@@ -34,12 +33,8 @@ import net.mcreator.enemyexpansion.procedures.WaspHurtProcedure;
 import net.mcreator.enemyexpansion.procedures.WaspTickProcedure;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
-import net.minecraft.tags.ItemTags;
-import net.minecraft.tags.TagKey;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -47,7 +42,6 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
-import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.monster.Spider;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.entity.player.Player;
@@ -532,43 +526,14 @@ public final class MobHurtAndMiscProceduresMixin {
         }
     }
 
-    /**
-     * 修复 ScorpionHurtProcedure：仅服务端执行，过滤已取消事件、零伤、举盾格挡与创造/旁观玩家。
-     */
+    /** 蝎子攻击和受击由实际伤害记录触发，关闭原先在攻击尝试时的结算。 */
     @Mixin(value = ScorpionHurtProcedure.class, remap = false)
     public static abstract class ScorpionHurtProcedureMixin {
 
         @Inject(method = "onEntityAttacked", at = @At("HEAD"), cancellable = true, remap = false)
         private static void eeBugFix$fixScorpionHurt(LivingAttackEvent event, CallbackInfo ci) {
-            if (!EeBugFixConfig.isCombatEffectsAndProceduresEnabled()) {
-                return;
-            }
-            ci.cancel();
-            if (event == null || event.isCanceled() || event.getEntity() == null) {
-                return;
-            }
-            LivingEntity entity = event.getEntity();
-            if (entity.level().isClientSide() || !entity.isAlive()) {
-                return;
-            }
-            Entity sourceentity = event.getSource() != null ? event.getSource().getEntity() : null;
-            if (sourceentity == null) {
-                return;
-            }
-            if (entity instanceof ScorpionEntity) {
-                if (event.getAmount() <= 0.0F) {
-                    return;
-                }
-                entity.addEffect(new MobEffectInstance(MobEffects.INVISIBILITY, 120, 0));
-                entity.addEffect(new MobEffectInstance(EnemyexpansionModMobEffects.SANDSTORM.get(), 120, 0));
-            } else if (sourceentity instanceof ScorpionEntity) {
-                if (EeBugFixHelper.isCreativeOrSpectator(entity)
-                        || entity.isDamageSourceBlocked(event.getSource())
-                        || entity.isBlocking()) {
-                    return;
-                }
-                entity.addEffect(new MobEffectInstance(MobEffects.POISON, 120, 0));
-                entity.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 120, 0));
+            if (EeBugFixConfig.isCombatEffectsAndProceduresEnabled()) {
+                ci.cancel();
             }
         }
     }

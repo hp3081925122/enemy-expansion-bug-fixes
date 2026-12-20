@@ -52,7 +52,9 @@ public final class EeBugFixConfig {
 
         common.comment("实体、投射物、追踪半径、AI 与死亡/受击顺序修复").push("entities");
         ENTITY_AND_AI_FIXES_ENABLED = common
-                .comment("启用实体追踪范围收敛与分类修复（MCR-14）、飞行怪追击 NPE 与盲飞修复（MCR-17）、Meature/Drone AI 修复、25 个 GeoEntity 双倍经验与每 tick refreshDimensions 修复（MCR-20）、19 个实体 hurt 前置修复（MCR-21）、die 守卫（MCR-29）及 3 个投射物与发射物修复（MCR-18）")
+                .comment("启用实体追踪范围收敛与分类修复（MCR-14）、飞行怪追击 NPE 与盲飞修复（MCR-17）、Meature/Drone AI 修复、25 个 GeoEntity 双倍经验与每 tick refreshDimensions 修复（MCR-20）、19 个实体 hurt 前置修复（MCR-21）、die 守卫（MCR-29）及 3 个投射物与发射物修复（MCR-18）",
+                        "追踪范围、实体分类和注册属性需要重启生效，建议客户端与服务端保持一致。",
+                        "Restart to apply tracking ranges, entity categories and registered attributes. Use matching settings on both sides.")
                 .define("entityAndAiFixesEnabled", true);
         common.pop();
 

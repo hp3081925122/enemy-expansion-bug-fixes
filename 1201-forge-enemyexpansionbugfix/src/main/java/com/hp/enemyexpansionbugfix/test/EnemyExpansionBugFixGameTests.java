@@ -2,6 +2,7 @@ package com.hp.enemyexpansionbugfix.test;
 
 import com.hp.enemyexpansionbugfix.EnemyExpansionBugFixMod;
 import com.hp.enemyexpansionbugfix.helper.EeBugFixHelper;
+import com.hp.enemyexpansionbugfix.helper.EeProcedureHelper;
 import io.netty.buffer.Unpooled;
 import net.mcreator.enemyexpansion.EnemyexpansionMod;
 import net.mcreator.enemyexpansion.entity.CrawlerEntity;
@@ -22,7 +23,11 @@ import net.mcreator.enemyexpansion.entity.WaspThoraxProjectileEntity;
 import net.mcreator.enemyexpansion.init.EnemyexpansionModEntities;
 import net.mcreator.enemyexpansion.init.EnemyexpansionModItems;
 import net.mcreator.enemyexpansion.init.EnemyexpansionModMobEffects;
+import net.mcreator.enemyexpansion.procedures.BittenConversionProcedure;
+import net.mcreator.enemyexpansion.procedures.BottledFlutterflyReleasedProcedure;
+import net.mcreator.enemyexpansion.procedures.BottledFlutterflySmashedProcedure;
 import net.mcreator.enemyexpansion.procedures.CrawlerCollideProcedure;
+import net.mcreator.enemyexpansion.procedures.MetamorphicTransformProcedure;
 import net.mcreator.enemyexpansion.procedures.FallerTickProcedure;
 import net.mcreator.enemyexpansion.procedures.SwiftFlightActiveProcedure;
 import net.mcreator.enemyexpansion.world.inventory.StarvedGUIMenu;
@@ -38,23 +43,27 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.Difficulty;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.ExperienceOrb;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.MobSpawnType;
 import net.minecraft.world.entity.SpawnPlacements;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Husk;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.entity.projectile.Arrow;
+import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -63,7 +72,12 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.storage.loot.LootTable;
 import net.minecraft.world.phys.AABB;
+import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.common.capabilities.ForgeCapabilities;
+import net.minecraftforge.event.entity.EntityJoinLevelEvent;
+import net.minecraftforge.event.entity.living.LivingDamageEvent;
+import net.minecraftforge.event.entity.living.LivingDeathEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.common.util.FakePlayerFactory;
 import net.minecraftforge.common.util.LazyOptional;
 import net.minecraftforge.gametest.GameTestHolder;
@@ -143,9 +157,33 @@ public final class EnemyExpansionBugFixGameTests {
             var teamAfter = scoreboard.getPlayerTeam("Silverfriends");
             helper.assertTrue(teamAfter == teamBefore, "实体加入世界后 Silverfriends 队伍实例发生异常变更");
 
-            EeBugFixHelper.joinSilverfriendsTeam(level, zombie);
-            helper.assertTrue(scoreboard.getPlayersTeam(zombie.getScoreboardName()) == teamBefore,
-                    "joinSilverfriendsTeam 未能将目标实体加入 Silverfriends 队伍");
+            Player wearer = helper.makeMockSurvivalPlayer();
+            var fish = EntityType.SILVERFISH.create(level);
+            helper.assertTrue(fish != null, "无法创建蠹虫");
+            var original = scoreboard.addPlayerTeam("ee_test_" + zombie.getId());
+            try {
+                scoreboard.addPlayerToTeam(wearer.getScoreboardName(), original);
+                wearer.moveTo(zombie.getX(), zombie.getY(), zombie.getZ() + 1);
+                fish.moveTo(zombie.getX() + 1, zombie.getY(), zombie.getZ());
+                level.addFreshEntity(fish);
+                fish.setTarget(wearer);
+                wearer.setItemSlot(EquipmentSlot.HEAD, new ItemStack(EnemyexpansionModItems.SILVERHEAD_HELMET.get()));
+                float health = wearer.getHealth();
+                wearer.hurt(level.damageSources().mobAttack(fish), 2.0F);
+                helper.assertTrue(wearer.getHealth() == health && fish.getTarget() == null, "戴帽后旧仇恨仍生效");
+                fish.setTarget(wearer);
+                helper.assertTrue(fish.getTarget() == null, "蠹虫仍主动锁定佩戴者");
+                zombie.hurt(level.damageSources().playerAttack(wearer), 2.0F);
+                helper.assertTrue(fish.getTarget() == zombie, "蠹虫未协助佩戴者攻击");
+                helper.assertTrue(scoreboard.getPlayersTeam(wearer.getScoreboardName()) == original
+                        && scoreboard.getPlayersTeam(fish.getScoreboardName()) == null, "头盔覆盖了原有队伍");
+                wearer.setItemSlot(EquipmentSlot.HEAD, ItemStack.EMPTY);
+                fish.setTarget(wearer);
+                helper.assertTrue(fish.getTarget() == wearer, "脱帽后蠹虫仍无法选敌");
+            } finally {
+                fish.discard();
+                scoreboard.removePlayerTeam(original);
+            }
         } finally {
             zombie.discard();
         }
@@ -208,11 +246,19 @@ public final class EnemyExpansionBugFixGameTests {
         overtimeTarget.setNoAi(true);
         level.addFreshEntity(overtimeTarget);
         overtimeTarget.addEffect(new MobEffectInstance(EnemyexpansionModMobEffects.OVERTIME.get(), 2, 0));
+        for (var effect : List.of(MobEffects.GLOWING, MobEffects.FIRE_RESISTANCE, MobEffects.NIGHT_VISION)) {
+            overtimeTarget.addEffect(new MobEffectInstance(effect, 80));
+        }
 
         helper.runAfterDelay(6, () -> {
             try {
                 MobEffectInstance speed = overtimeTarget.getEffect(MobEffects.MOVEMENT_SPEED);
                 helper.assertTrue(speed != null, "Overtime 自然到期后未给予迅捷效果");
+                for (var effect : List.of(MobEffects.GLOWING, MobEffects.FIRE_RESISTANCE, MobEffects.NIGHT_VISION)) {
+                    MobEffectInstance other = overtimeTarget.getEffect(effect);
+                    helper.assertTrue(other != null && other.getDuration() == 80 - overtimeTarget.tickCount,
+                            "自然到期中断了其他药水效果的计时");
+                }
                 helper.assertTrue(speed.getAmplifier() == 0,
                         "Overtime 首次自然到期应给予迅捷 I（amplifier=0），实际为 " + speed.getAmplifier());
             } finally {
@@ -674,6 +720,24 @@ public final class EnemyExpansionBugFixGameTests {
             helper.assertTrue(!unboundMenu.stillValid(player),
                     "未绑定实体的 StarvedGUIMenu#stillValid 应返回 false");
 
+            // 合并时专门构造一个拒绝传入栈、允许旧栈的槽位。
+            var restricted = new StarvedGUIMenu(3, player.getInventory(), null) {
+                boolean merge(ItemStack incoming) {
+                    return moveItemStackTo(incoming, 0, 1, false);
+                }
+            };
+            ItemStack existing = new ItemStack(Items.EMERALD, 3);
+            restricted.slots.set(0, new Slot(player.getInventory(), 0, 0, 0) {
+                @Override
+                public boolean mayPlace(ItemStack stack) {
+                    return stack == existing;
+                }
+            });
+            restricted.slots.get(0).set(existing);
+            ItemStack incoming = new ItemStack(Items.EMERALD);
+            helper.assertTrue(!restricted.merge(incoming) && existing.getCount() == 3 && incoming.getCount() == 1,
+                    "合并分支没有校验待移动物品");
+
             // 10.3 校验绑定实体在近距有效、超距失效
             FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
             buf.writeBlockPos(pos);
@@ -702,6 +766,155 @@ public final class EnemyExpansionBugFixGameTests {
                 starved.discard();
             }
             level.getEntitiesOfClass(ItemEntity.class, new AABB(pos).inflate(6.0)).forEach(Entity::discard);
+        }
+        helper.succeed();
+    }
+
+    /** 只拦截本用例指定的实体，测试结束即注销。 */
+    public static final class Cancellations {
+        private final Player player;
+        private final FlutterflyEntity flutterfly;
+        private final BlockPos pos;
+        private int rejected;
+
+        Cancellations(Player player, FlutterflyEntity flutterfly, BlockPos pos) {
+            this.player = player;
+            this.flutterfly = flutterfly;
+            this.pos = pos;
+        }
+
+        @SubscribeEvent
+        public void onJoin(EntityJoinLevelEvent event) {
+            Entity entity = event.getEntity();
+            if (event.getLevel() == player.level() && entity.blockPosition().equals(pos)
+                    && (entity.getType() == EnemyexpansionModEntities.VAMPBITER.get()
+                    || entity.getType() == EnemyexpansionModEntities.TROLLENRAGED.get()
+                    || entity.getType() == EnemyexpansionModEntities.FLUTTERFLY.get())) {
+                rejected++;
+                event.setCanceled(true);
+            }
+        }
+
+        @SubscribeEvent
+        public void onDamage(LivingDamageEvent event) {
+            if (event.getEntity() == player) {
+                event.setCanceled(true);
+            }
+        }
+
+        @SubscribeEvent
+        public void onDeath(LivingDeathEvent event) {
+            if (event.getEntity() == flutterfly) {
+                event.setCanceled(true);
+            }
+        }
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 100)
+    public static void rejectedSpawnsAndCancelledEvents(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos pos = helper.absolutePos(new BlockPos(1, 2, 1));
+        Player player = helper.makeMockSurvivalPlayer();
+        Husk husk = EntityType.HUSK.create(level);
+        TrollEntity troll = EnemyexpansionModEntities.TROLL.get().create(level);
+        FlutterflyEntity flutterfly = EnemyexpansionModEntities.FLUTTERFLY.get().create(level);
+        var goblin = EnemyexpansionModEntities.GOBLIN.get().create(level);
+        helper.assertTrue(husk != null && troll != null && flutterfly != null && goblin != null, "创建取消事件测试实体失败");
+        for (LivingEntity entity : List.of(husk, troll, flutterfly, goblin, player)) {
+            entity.moveTo(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5);
+        }
+        level.addFreshEntity(husk);
+        level.addFreshEntity(troll);
+        var cancellations = new Cancellations(player, flutterfly, pos);
+        MinecraftForge.EVENT_BUS.register(cancellations);
+        try {
+            BittenConversionProcedure.execute(level, husk);
+            MetamorphicTransformProcedure.execute(level, troll);
+            helper.assertTrue(husk.isAlive() && troll.isAlive() && !EeBugFixHelper.isOneShotLocked(husk)
+                    && !EeBugFixHelper.isOneShotLocked(troll), "拒绝转化后丢失原生物或未释放锁");
+            ItemStack bottle = new ItemStack(EnemyexpansionModItems.BOTTLED_FLUTTERFLY.get());
+            player.setItemSlot(EquipmentSlot.OFFHAND, bottle);
+            BottledFlutterflyReleasedProcedure.execute(level, pos.getX(), pos.getY() - 1, pos.getZ(), player);
+            BottledFlutterflySmashedProcedure.execute(level, pos.getX(), pos.getY(), pos.getZ(), husk, player);
+            helper.assertTrue(cancellations.rejected == 4 && bottle.getCount() == 1 && !husk.hasEffect(MobEffects.REGENERATION),
+                    "生成被拒绝后仍消耗了瓶子或触发治疗，拦截次数 " + cancellations.rejected);
+            player.giveExperiencePoints(60);
+            player.hurt(level.damageSources().mobAttack(goblin), 2.0F);
+            helper.assertTrue(player.totalExperience == 60 && !player.hasEffect(MobEffects.MOVEMENT_SLOWDOWN),
+                    "取消伤害后仍然偷取经验");
+            flutterfly.setHealth(0.0F);
+            flutterfly.die(level.damageSources().playerAttack(player));
+            helper.assertTrue(!player.hasEffect(MobEffects.REGENERATION), "取消死亡仍发放击杀奖励");
+        } finally {
+            MinecraftForge.EVENT_BUS.unregister(cancellations);
+            flutterfly.discard();
+            goblin.discard();
+        }
+        try {
+            BittenConversionProcedure.execute(level, husk);
+            MetamorphicTransformProcedure.execute(level, troll);
+            helper.assertTrue(husk.isRemoved() && troll.isRemoved(), "拒绝生成后不能再次转化");
+        } finally {
+            husk.discard();
+            troll.discard();
+            level.getEntitiesOfClass(Mob.class, new AABB(pos).inflate(1.0), mob ->
+                    mob.getType() == EnemyexpansionModEntities.VAMPBITER.get()
+                            || mob.getType() == EnemyexpansionModEntities.TROLLENRAGED.get()).forEach(Entity::discard);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 100)
+    public static void damageConfirmedEffectsAndResistance(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos pos = helper.absolutePos(new BlockPos(1, 2, 1));
+        Player player = helper.makeMockSurvivalPlayer();
+        var goblin = EnemyexpansionModEntities.GOBLIN.get().create(level);
+        var vampire = EnemyexpansionModEntities.VAMPIRE.get().create(level);
+        var scorpion = EnemyexpansionModEntities.SCORPION.get().create(level);
+        helper.assertTrue(goblin != null && vampire != null && scorpion != null, "创建伤害测试实体失败");
+        try {
+            player.moveTo(pos.getX(), pos.getY(), pos.getZ(), 0, 0);
+            player.giveExperiencePoints(60);
+            player.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.SHIELD));
+            player.startUsingItem(InteractionHand.OFF_HAND);
+            for (int i = 0; i < 6; i++) {
+                player.tick();
+            }
+            player.moveTo(pos.getX(), pos.getY(), pos.getZ(), 0, 0);
+            goblin.moveTo(pos.getX(), pos.getY(), pos.getZ() + 2);
+            helper.assertTrue(player.isBlocking(), "测试盾牌未进入格挡状态");
+            player.hurt(level.damageSources().mobAttack(goblin), 2.0F);
+            helper.assertTrue(player.totalExperience == 60, "正面格挡仍被偷取经验");
+            goblin.moveTo(pos.getX(), pos.getY(), pos.getZ() - 2);
+            player.hurt(level.damageSources().mobAttack(goblin), 2.0F);
+            helper.assertTrue(player.totalExperience == 40, "背向举盾免除了哥布林偷取");
+            player.hurt(level.damageSources().mobAttack(goblin), 2.0F);
+            helper.assertTrue(player.totalExperience == 40, "无敌帧内重复偷取");
+            Player bitten = helper.makeMockSurvivalPlayer();
+            bitten.moveTo(pos.getX(), pos.getY(), pos.getZ());
+            vampire.moveTo(pos.getX(), pos.getY(), pos.getZ() + 2);
+            vampire.setHealth(vampire.getMaxHealth() - 6.0F);
+            vampire.addEffect(new MobEffectInstance(EnemyexpansionModMobEffects.MORPHLOCKED.get(), 60));
+            float hp = vampire.getHealth();
+            bitten.hurt(level.damageSources().mobAttack(vampire), 2.0F);
+            helper.assertTrue(bitten.hasEffect(EnemyexpansionModMobEffects.BITTEN.get())
+                    && vampire.getHealth() == hp + 4.0F && vampire.hasEffect(EnemyexpansionModMobEffects.MORPHLOCKED.get()),
+                    "咬击未按亡灵规则回血，或错误移除了变形锁");
+            bitten.hurt(level.damageSources().mobAttack(scorpion), 2.0F);
+            helper.assertTrue(!bitten.hasEffect(MobEffects.POISON), "无敌帧内仍会中毒");
+            bitten.getAttribute(Attributes.KNOCKBACK_RESISTANCE).setBaseValue(1.0);
+            bitten.setDeltaMovement(0.3, 0.2, -0.1);
+            var velocity = bitten.getDeltaMovement();
+            EeProcedureHelper.applyTrollKnockback(bitten, 1.6, 0.0);
+            helper.assertTrue(velocity.equals(bitten.getDeltaMovement()), "满抗性目标的原始速度被击退覆盖");
+            bitten.getAttribute(Attributes.KNOCKBACK_RESISTANCE).setBaseValue(0.5);
+            EeProcedureHelper.applyTrollKnockback(bitten, 1.6, 0.0);
+            helper.assertTrue(velocity.add(0.8, 0.325, 0.0).equals(bitten.getDeltaMovement()), "半抗性冲量错误");
+        } finally {
+            goblin.discard();
+            vampire.discard();
+            scorpion.discard();
         }
         helper.succeed();
     }

@@ -1,5 +1,6 @@
 package com.hp.enemyexpansionbugfix.helper;
 
+import net.mcreator.enemyexpansion.init.EnemyexpansionModEntities;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
@@ -12,6 +13,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.MobSpawnType;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.item.Item;
 import net.minecraftforge.registries.ForgeRegistries;
@@ -65,6 +67,24 @@ public final class EeProcedureHelper {
         SoundEvent sound = ForgeRegistries.SOUND_EVENTS.getValue(soundId);
         if (sound != null) {
             level.playSound(null, pos, sound, source, volume, pitch);
+        }
+    }
+
+    public static boolean tryReleaseFlutterfly(ServerLevel level, BlockPos pos) {
+        Entity spawned = EnemyexpansionModEntities.FLUTTERFLY.get().spawn(level, pos, MobSpawnType.MOB_SUMMONED);
+        if (!EeBugFixHelper.hasJoinedLevel(level, spawned)) {
+            return false;
+        }
+        spawned.setDeltaMovement(0.0, 0.0, 0.0);
+        return true;
+    }
+
+    /** 只缩放本次冲量，保留目标已有的速度。 */
+    public static void applyTrollKnockback(LivingEntity target, double vx, double vz) {
+        double scale = getKnockbackScale(target);
+        if (scale > 0.0) {
+            target.push(vx * scale, 0.65 * scale, vz * scale);
+            target.hurtMarked = true;
         }
     }
 

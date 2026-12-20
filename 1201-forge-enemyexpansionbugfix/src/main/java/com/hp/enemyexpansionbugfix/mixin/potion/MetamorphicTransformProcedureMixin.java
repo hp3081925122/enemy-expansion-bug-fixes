@@ -18,6 +18,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MobSpawnType;
 import net.minecraft.world.level.LevelAccessor;
+import net.minecraftforge.event.ForgeEventFactory;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -57,29 +58,33 @@ public abstract class MetamorphicTransformProcedureMixin {
             return;
         }
 
-        double biterChance = BetterConfigConfiguration.VAMPIRETOBITER.get() / 100.0;
-        if (entity instanceof VampireEntity) {
-            if (serverLevel.random.nextDouble() > biterChance) {
-                eebugfix$transformMob(serverLevel, entity, EnemyexpansionModEntities.VAMPFLYER.get(), true, -1.0F, false);
-            } else {
-                eebugfix$transformMob(serverLevel, entity, EnemyexpansionModEntities.VAMPBITER.get(), false, 4.0F, false);
+        try {
+            double biterChance = BetterConfigConfiguration.VAMPIRETOBITER.get() / 100.0;
+            if (entity instanceof VampireEntity) {
+                if (serverLevel.random.nextDouble() > biterChance) {
+                    eebugfix$transformMob(serverLevel, entity, EnemyexpansionModEntities.VAMPFLYER.get(), true, -1.0F, false);
+                } else {
+                    eebugfix$transformMob(serverLevel, entity, EnemyexpansionModEntities.VAMPBITER.get(), false, 4.0F, false);
+                }
+            } else if (entity instanceof VampflyerEntity) {
+                if (serverLevel.random.nextDouble() > biterChance) {
+                    eebugfix$transformMob(serverLevel, entity, EnemyexpansionModEntities.VAMPIRE.get(), true, -1.0F, false);
+                } else {
+                    eebugfix$transformMob(serverLevel, entity, EnemyexpansionModEntities.VAMPBITER.get(), false, 4.0F, false);
+                }
+            } else if (entity instanceof VampbiterEntity) {
+                if (serverLevel.random.nextFloat() < 0.5F) {
+                    eebugfix$transformMob(serverLevel, entity, EnemyexpansionModEntities.VAMPIRE.get(), false, -1.0F, true);
+                } else {
+                    eebugfix$transformMob(serverLevel, entity, EnemyexpansionModEntities.VAMPFLYER.get(), false, -1.0F, true);
+                }
+            } else if (entity instanceof TrollEntity) {
+                eebugfix$transformMob(serverLevel, entity, EnemyexpansionModEntities.TROLLENRAGED.get(), true, -1.0F, false);
+            } else if (entity instanceof TrollenragedEntity) {
+                eebugfix$transformMob(serverLevel, entity, EnemyexpansionModEntities.TROLL.get(), true, -1.0F, false);
             }
-        } else if (entity instanceof VampflyerEntity) {
-            if (serverLevel.random.nextDouble() > biterChance) {
-                eebugfix$transformMob(serverLevel, entity, EnemyexpansionModEntities.VAMPIRE.get(), true, -1.0F, false);
-            } else {
-                eebugfix$transformMob(serverLevel, entity, EnemyexpansionModEntities.VAMPBITER.get(), false, 4.0F, false);
-            }
-        } else if (entity instanceof VampbiterEntity) {
-            if (serverLevel.random.nextFloat() < 0.5F) {
-                eebugfix$transformMob(serverLevel, entity, EnemyexpansionModEntities.VAMPIRE.get(), false, -1.0F, true);
-            } else {
-                eebugfix$transformMob(serverLevel, entity, EnemyexpansionModEntities.VAMPFLYER.get(), false, -1.0F, true);
-            }
-        } else if (entity instanceof TrollEntity) {
-            eebugfix$transformMob(serverLevel, entity, EnemyexpansionModEntities.TROLLENRAGED.get(), true, -1.0F, false);
-        } else if (entity instanceof TrollenragedEntity) {
-            eebugfix$transformMob(serverLevel, entity, EnemyexpansionModEntities.TROLL.get(), true, -1.0F, false);
+        } finally {
+            EeBugFixHelper.releaseOneShotLock(entity);
         }
     }
 
@@ -99,7 +104,7 @@ public abstract class MetamorphicTransformProcedureMixin {
         float yRot = randomYaw ? serverLevel.random.nextFloat() * 360.0F : oldEntity.getYRot();
         float xRot = randomYaw ? 0.0F : oldEntity.getXRot();
         newMob.moveTo(oldEntity.getX(), oldEntity.getY(), oldEntity.getZ(), yRot, xRot);
-        newMob.finalizeSpawn(
+        ForgeEventFactory.onFinalizeSpawn(newMob,
                 serverLevel,
                 serverLevel.getCurrentDifficultyAt(newMob.blockPosition()),
                 MobSpawnType.MOB_SUMMONED,
@@ -128,7 +133,8 @@ public abstract class MetamorphicTransformProcedureMixin {
             newMob.setHealth(Math.max(1.0F, Math.min(fixedHealth, newMob.getMaxHealth())));
         }
 
-        if (serverLevel.addFreshEntity(newMob)) {
+        serverLevel.addFreshEntity(newMob);
+        if (EeBugFixHelper.hasJoinedLevel(serverLevel, newMob)) {
             oldEntity.discard();
         }
     }

@@ -19,9 +19,7 @@ import net.mcreator.enemyexpansion.procedures.TrollEnragedHurtProcedure;
 import net.mcreator.enemyexpansion.procedures.TrollHurtProcedure;
 import net.mcreator.enemyexpansion.procedures.TrollPetrificationProcedure;
 import net.minecraft.core.BlockPos;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -32,7 +30,6 @@ import net.minecraft.world.entity.MobSpawnType;
 import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import net.minecraftforge.registries.ForgeRegistries;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -153,8 +150,7 @@ public final class DedicatedServerGamemodeProceduresMixin {
                                 && candidate.isAlive()
                                 && !EeBugFixHelper.isCreativeOrSpectator(candidate)
                 )) {
-                    target.setDeltaMovement(vx, 0.65, vz);
-                    target.hurtMarked = true;
+                    applyTrollKnockback(target, vx, vz);
                 }
 
                 if (serverLevel.getRandom().nextDouble() < BetterConfigConfiguration.TROLLBECOMESENRAGED.get() / 100.0
@@ -224,8 +220,7 @@ public final class DedicatedServerGamemodeProceduresMixin {
                                 && candidate.isAlive()
                                 && !EeBugFixHelper.isCreativeOrSpectator(candidate)
                 )) {
-                    target.setDeltaMovement(vx, 0.65, vz);
-                    target.hurtMarked = true;
+                    applyTrollKnockback(target, vx, vz);
                 }
 
                 if (serverLevel.getRandom().nextDouble() < BetterConfigConfiguration.ENRAGEDBECOMESTROLL.get() / 100.0

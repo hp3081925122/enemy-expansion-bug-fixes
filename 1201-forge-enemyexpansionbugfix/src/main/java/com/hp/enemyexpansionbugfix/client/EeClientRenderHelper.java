@@ -1,5 +1,6 @@
 package com.hp.enemyexpansionbugfix.client;
 
+import com.hp.enemyexpansionbugfix.EnemyExpansionBugFixMod;
 import net.mcreator.enemyexpansion.entity.layer.GoblinLayer;
 import net.mcreator.enemyexpansion.entity.layer.ScorpionLayer;
 import net.mcreator.enemyexpansion.entity.layer.TrollLayer;
@@ -35,7 +36,12 @@ import net.mcreator.enemyexpansion.entity.model.WaspModel;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
 import net.minecraft.world.entity.Entity;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.client.event.RegisterClientReloadListenersEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
 import software.bernie.geckolib.renderer.GeoEntityRenderer;
 
 import javax.annotation.Nullable;
@@ -53,7 +59,23 @@ import java.util.concurrent.ConcurrentHashMap;
  * 统一缓存 25 个 GeoModel 的几何、动画与动态贴图 ResourceLocation，7 个发光层的 RenderType.eyes，
  * 以及隐形实体贴图、Starved 界面贴图与 Tooltip 本地化替换辅助方法。
  */
+@Mod.EventBusSubscriber(modid = EnemyExpansionBugFixMod.MOD_ID, bus = Mod.EventBusSubscriber.Bus.MOD, value = Dist.CLIENT)
 public final class EeClientRenderHelper {
+
+    private static int modelGeneration;
+
+    @SubscribeEvent
+    public static void registerReloadListener(RegisterClientReloadListenersEvent event) {
+        // 重载只替换模型集合内部的图层，烘焙结果应在下次使用时重新生成。
+        event.registerReloadListener((ResourceManagerReloadListener) manager -> {
+            modelGeneration++;
+            EnemyExpansionBugFixMod.LOGGER.debug("Invalidated helmet models after resource reload, generation {}", modelGeneration);
+        });
+    }
+
+    public static int getModelGeneration() {
+        return modelGeneration;
+    }
 
     public static final String MOD_ID = "enemyexpansion";
 

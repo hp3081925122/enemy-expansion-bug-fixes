@@ -49,9 +49,7 @@ import net.mcreator.enemyexpansion.procedures.VampireTickProcedure;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
@@ -84,13 +82,11 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.common.ForgeMod;
 import net.minecraftforge.event.entity.living.LivingAttackEvent;
 import net.minecraftforge.eventbus.api.Event;
-import net.minecraftforge.registries.ForgeRegistries;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-import java.util.ArrayList;
 
 /**
  * 修复高危战斗、每 tick 性能风暴与状态机过程：
@@ -103,90 +99,14 @@ public final class CombatAndTickProceduresMixin {
     private CombatAndTickProceduresMixin() {
     }
 
-    /**
-     * 修复 VampireAttackProcedure（Neruina #219 崩服根因）：
-     * 改为安全快照逐一移除效果（排除 MORPHLOCKED）彻底消除 HashMap$HashIterator.remove ConcurrentModificationException，
-     * 盾牌格挡前置到咬合音效之前，增加 GoblinFear 密度上限，修正后退速度对称性与同步标记。
-     */
+    /** 吸血鬼攻击和受击由实际伤害记录触发，关闭原先在攻击尝试时的结算。 */
     @Mixin(value = VampireAttackProcedure.class, remap = false)
     public static abstract class VampireAttackProcedureMixin {
 
         @Inject(method = "onEntityAttacked", at = @At("HEAD"), cancellable = true, remap = false)
         private static void eeBugFix$fixVampireAttack(LivingAttackEvent event, CallbackInfo ci) {
-            if (!EeBugFixConfig.isCombatEffectsAndProceduresEnabled()) {
-                return;
-            }
-            ci.cancel();
-            if (event == null || event.isCanceled() || event.getEntity() == null) {
-                return;
-            }
-            LivingEntity target = event.getEntity();
-            if (!(target.level() instanceof ServerLevel serverLevel)) {
-                return;
-            }
-            Entity sourceentity = event.getSource() != null ? event.getSource().getEntity() : null;
-            if (sourceentity == null) {
-                return;
-            }
-            double x = target.getX();
-            double y = target.getY();
-            double z = target.getZ();
-
-            if (!(sourceentity instanceof VampireEntity) && !(sourceentity instanceof VampflyerEntity)) {
-                // 吸血鬼受击分支
-                if (target instanceof VampireEntity || target instanceof VampflyerEntity) {
-                    if (EeBugFixHelper.canSummonMoreNearby(serverLevel, x, y, z, GoblinFearEntity.class)) {
-                        Entity fear = EnemyexpansionModEntities.GOBLIN_FEAR.get().spawn(
-                                serverLevel, BlockPos.containing(x - 2.0, y, z - 2.0), MobSpawnType.MOB_SUMMONED
-                        );
-                        if (fear != null) {
-                            fear.setYRot(serverLevel.getRandom().nextFloat() * 360.0F);
-                        }
-                    }
-                    VampireIgnitionProcedure.execute(serverLevel, x, y, z, target);
-                }
-                return;
-            }
-
-            // 吸血鬼攻击分支：先校验盾牌格挡再播放音效与施加状态
-            if (target.isDamageSourceBlocked(event.getSource()) || target.isBlocking()) {
-                return;
-            }
-
-            playServerSound(serverLevel, target.blockPosition(), SOUND_PHANTOM_BITE, SoundSource.HOSTILE, 1.0F, 1.0F);
-            if (target.isAlive()) {
-                target.addEffect(new MobEffectInstance(MobEffects.BLINDNESS, 40, 0, false, true));
-                target.addEffect(new MobEffectInstance(EnemyexpansionModMobEffects.BITTEN.get(), 200, 0, false, true));
-            }
-
-            if (sourceentity instanceof LivingEntity vampire && vampire.isAlive()) {
-                // 亡灵吸血鬼受瞬间伤害可立即回血
-                vampire.addEffect(new MobEffectInstance(MobEffects.HARM, 1, 0, false, false));
-
-                if (EeBugFixHelper.canSummonMoreNearby(serverLevel, x, y, z, GoblinFearEntity.class)) {
-                    Entity fear = EnemyexpansionModEntities.GOBLIN_FEAR.get().spawn(
-                            serverLevel, BlockPos.containing(x - 2.0, y, z - 2.0), MobSpawnType.MOB_SUMMONED
-                    );
-                    if (fear != null) {
-                        fear.setYRot(serverLevel.getRandom().nextFloat() * 360.0F);
-                    }
-                }
-
-                // 安全快照清除效果（排除 MORPHLOCKED），根除 removeAllEffects 内部迭代器并发修改崩溃
-                MobEffect morphlocked = EnemyexpansionModMobEffects.MORPHLOCKED.get();
-                for (MobEffectInstance inst : new ArrayList<>(vampire.getActiveEffects())) {
-                    MobEffect effect = inst.getEffect();
-                    if (effect != morphlocked) {
-                        vampire.removeEffect(effect);
-                    }
-                }
-
-                vampire.setDeltaMovement(new Vec3(
-                        Math.sin(Math.toRadians(target.getYRot() + 180.0F)) * 1.5,
-                        Math.sin(Math.toRadians(-target.getXRot())) + 0.3,
-                        Math.cos(Math.toRadians(target.getYRot())) * 1.5
-                ));
-                vampire.hurtMarked = true;
+            if (EeBugFixConfig.isCombatEffectsAndProceduresEnabled()) {
+                ci.cancel();
             }
         }
     }
@@ -967,48 +887,15 @@ public final class CombatAndTickProceduresMixin {
         }
     }
 
-    /**
-     * 修复 GoblinStealProcedure：仅服务端且未取消时执行，跳过创造/旁观玩家与举盾格挡，
-     * 修正非法负音高 -2.0F -> 0.5F，限制 GoblinFear 密度上限。
-     */
+    /** 哥布林偷取由实际伤害记录触发，关闭原先在攻击尝试时的结算。 */
     @Mixin(value = GoblinStealProcedure.class, remap = false)
     public static abstract class GoblinStealProcedureMixin {
 
         @Inject(method = "onEntityAttacked", at = @At("HEAD"), cancellable = true, remap = false)
         private static void eeBugFix$fixGoblinSteal(LivingAttackEvent event, CallbackInfo ci) {
-            if (!EeBugFixConfig.isCombatEffectsAndProceduresEnabled()) {
-                return;
+            if (EeBugFixConfig.isCombatEffectsAndProceduresEnabled()) {
+                ci.cancel();
             }
-            ci.cancel();
-            if (event == null || event.isCanceled() || event.getEntity() == null) {
-                return;
-            }
-            LivingEntity victim = event.getEntity();
-            if (!(victim.level() instanceof ServerLevel serverLevel) || !victim.isAlive()) {
-                return;
-            }
-            Entity attacker = event.getSource() != null ? event.getSource().getEntity() : null;
-            if (!(attacker instanceof GoblinEntity goblin)) {
-                return;
-            }
-            if (EeBugFixHelper.isCreativeOrSpectator(victim)) {
-                return;
-            }
-            if (victim.isDamageSourceBlocked(event.getSource()) || victim.isBlocking()) {
-                return;
-            }
-            victim.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 110, 0, false, true));
-            if (victim instanceof Player player) {
-                player.giveExperiencePoints(-20);
-                playServerSound(serverLevel, victim.blockPosition(), SOUND_XP_PICKUP, SoundSource.HOSTILE, 1.0F, 0.5F);
-            }
-            if (EeBugFixHelper.canSummonMoreNearby(serverLevel, victim.getX(), victim.getY(), victim.getZ(), GoblinFearEntity.class)) {
-                Entity fear = EnemyexpansionModEntities.GOBLIN_FEAR.get().spawn(serverLevel, victim.blockPosition(), MobSpawnType.MOB_SUMMONED);
-                if (fear != null) {
-                    fear.setYRot(serverLevel.getRandom().nextFloat() * 360.0F);
-                }
-            }
-            goblin.setAnimation("sprint");
         }
     }
 

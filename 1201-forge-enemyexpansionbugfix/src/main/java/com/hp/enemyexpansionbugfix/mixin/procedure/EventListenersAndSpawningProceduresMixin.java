@@ -2,8 +2,8 @@ package com.hp.enemyexpansionbugfix.mixin.procedure;
 
 import com.hp.enemyexpansionbugfix.config.EeBugFixConfig;
 import com.hp.enemyexpansionbugfix.helper.EeBugFixHelper;
+import com.hp.enemyexpansionbugfix.helper.EeCombatHelper;
 import static com.hp.enemyexpansionbugfix.helper.EeProcedureHelper.*;
-import net.mcreator.enemyexpansion.EnemyexpansionMod;
 import net.mcreator.enemyexpansion.configuration.BetterConfigConfiguration;
 import net.mcreator.enemyexpansion.entity.HouseflyEntity;
 import net.mcreator.enemyexpansion.entity.IntruderEntity;
@@ -28,33 +28,24 @@ import net.mcreator.enemyexpansion.procedures.VampireSpawnProcedure;
 import net.mcreator.enemyexpansion.procedures.WaspHostileSetProcedure;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
-import net.minecraft.core.registries.Registries;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
-import net.minecraft.tags.TagKey;
 import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MobSpawnType;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Phantom;
-import net.minecraft.world.entity.monster.Silverfish;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.LevelAccessor;
-import net.minecraft.world.phys.AABB;
-import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.scores.Scoreboard;
 import net.minecraftforge.event.entity.EntityJoinLevelEvent;
 import net.minecraftforge.event.entity.living.AnimalTameEvent;
@@ -62,7 +53,6 @@ import net.minecraftforge.event.entity.living.LivingAttackEvent;
 import net.minecraftforge.event.entity.living.LivingChangeTargetEvent;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.eventbus.api.Event;
-import net.minecraftforge.registries.ForgeRegistries;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -282,48 +272,15 @@ public final class EventListenersAndSpawningProceduresMixin {
         }
     }
 
-    /**
-     * 修复 SilverheadHatProcedure：仅服务端且未取消时执行，使用原生 Scoreboard API 取代 entity=null 失效的函数，
-     * 并将范围扫描收窄为 8 格内的 Silverfish.class（消除 MCR-32 / MCR-34 / MCR-54）。
-     */
+    /** 蠹虫协助攻击由实际伤害记录触发，关闭原先在攻击尝试时的结算。 */
     @Mixin(value = SilverheadHatProcedure.class, remap = false)
     public static abstract class SilverheadHatProcedureMixin {
 
         @Inject(method = "onEntityAttacked", at = @At("HEAD"), cancellable = true, remap = false)
         private static void eeBugFix$fixSilverheadHat(LivingAttackEvent event, CallbackInfo ci) {
-            if (!EeBugFixConfig.isCombatEffectsAndProceduresEnabled()) {
-                return;
-            }
-            ci.cancel();
-            if (event == null || event.isCanceled() || event.getEntity() == null) {
-                return;
-            }
-            LivingEntity victim = event.getEntity();
-            if (!(victim.level() instanceof ServerLevel serverLevel)) {
-                return;
-            }
-            Entity attacker = event.getSource() != null ? event.getSource().getEntity() : null;
-            if (attacker == null) {
-                return;
-            }
-            Item helmetItem = EnemyexpansionModItems.SILVERHEAD_HELMET.get();
-
-            if (victim.getItemBySlot(EquipmentSlot.HEAD).is(helmetItem)) {
-                EnemyexpansionMod.queueServerWork(20, () -> {
-                    if (victim.isAlive() && !victim.isRemoved() && victim.level() instanceof ServerLevel cbLevel) {
-                        EeBugFixHelper.joinSilverfriendsTeam(cbLevel, victim);
-                    }
-                });
-            } else if (attacker instanceof LivingEntity wearer && wearer.getItemBySlot(EquipmentSlot.HEAD).is(helmetItem)) {
-                EeBugFixHelper.joinSilverfriendsTeam(serverLevel, wearer);
-                Vec3 center = victim.position();
-                AABB box = new AABB(center, center).inflate(8.0);
-                for (Silverfish silverfish : serverLevel.getEntitiesOfClass(Silverfish.class, box, Entity::isAlive)) {
-                    EeBugFixHelper.joinSilverfriendsTeam(serverLevel, silverfish);
-                    if (victim != wearer && victim.isAlive() && !EeBugFixHelper.isCreativeOrSpectator(victim)) {
-                        silverfish.setTarget(victim);
-                    }
-                }
+            if (EeBugFixConfig.isCombatEffectsAndProceduresEnabled()) {
+                ci.cancel();
+                EeCombatHelper.protectWearer(event);
             }
         }
     }

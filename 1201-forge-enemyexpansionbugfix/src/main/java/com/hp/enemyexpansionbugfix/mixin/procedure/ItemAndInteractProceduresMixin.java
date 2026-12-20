@@ -7,7 +7,6 @@ import com.hp.enemyexpansionbugfix.helper.EeBugFixHelper;
 import static com.hp.enemyexpansionbugfix.helper.EeProcedureHelper.*;
 import net.mcreator.enemyexpansion.EnemyexpansionMod;
 import net.mcreator.enemyexpansion.entity.TrollEntity;
-import net.mcreator.enemyexpansion.init.EnemyexpansionModEntities;
 import net.mcreator.enemyexpansion.init.EnemyexpansionModItems;
 import net.mcreator.enemyexpansion.init.EnemyexpansionModSounds;
 import net.mcreator.enemyexpansion.item.BottledFlutterflyItem;
@@ -21,9 +20,7 @@ import net.mcreator.enemyexpansion.procedures.TarantulaRideProcedure;
 import net.mcreator.enemyexpansion.procedures.TrollPotatoedProcedure;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -32,8 +29,6 @@ import net.minecraft.world.entity.AreaEffectCloud;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.MobSpawnType;
-import net.minecraft.world.entity.TamableAnimal;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -51,7 +46,6 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.items.ItemHandlerHelper;
-import net.minecraftforge.registries.ForgeRegistries;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -169,13 +163,15 @@ public final class ItemAndInteractProceduresMixin {
                         ? clickedPos
                         : clickedPos.relative(context.getClickedFace());
                 Player player = context.getPlayer();
-                if (player != null && !player.getAbilities().instabuild) {
-                    heldStack.shrink(1);
-                    ItemHandlerHelper.giveItemToPlayer(player, new ItemStack(Items.GLASS_BOTTLE));
+                if (!tryReleaseFlutterfly(serverLevel, spawnPos)) {
+                    cir.setReturnValue(InteractionResult.FAIL);
+                    return;
                 }
-                Entity spawned = EnemyexpansionModEntities.FLUTTERFLY.get().spawn(serverLevel, spawnPos, MobSpawnType.MOB_SUMMONED);
-                if (spawned != null) {
-                    spawned.setDeltaMovement(0.0, 0.0, 0.0);
+                if (player == null || !player.getAbilities().instabuild) {
+                    heldStack.shrink(1);
+                    if (player != null) {
+                        ItemHandlerHelper.giveItemToPlayer(player, new ItemStack(Items.GLASS_BOTTLE));
+                    }
                 }
                 playServerSound(serverLevel, spawnPos, SOUND_BOTTLE_EMPTY, SoundSource.NEUTRAL, 1.0F, 1.0F);
             }
@@ -204,23 +200,25 @@ public final class ItemAndInteractProceduresMixin {
                 return;
             }
             Item bottled = EnemyexpansionModItems.BOTTLED_FLUTTERFLY.get();
+            BlockPos spawnPos = BlockPos.containing(x, y + 1.0, z);
             if (entity instanceof Player player && !player.getAbilities().instabuild) {
-                if (player.getMainHandItem().is(bottled)) {
-                    player.getMainHandItem().shrink(1);
-                } else if (player.getOffhandItem().is(bottled)) {
-                    player.getOffhandItem().shrink(1);
+                ItemStack held = player.getMainHandItem().is(bottled) ? player.getMainHandItem() : player.getOffhandItem();
+                boolean inHand = held.is(bottled);
+                if (!inHand && player.getInventory().clearOrCountMatchingItems(
+                        stack -> stack.is(bottled), 0, player.inventoryMenu.getCraftSlots()) == 0) {
+                    return;
+                }
+                if (!tryReleaseFlutterfly(serverLevel, spawnPos)) {
+                    return;
+                }
+                if (inHand) {
+                    held.shrink(1);
                 } else {
-                    int removed = player.getInventory().clearOrCountMatchingItems(stack -> stack.is(bottled), 1, player.inventoryMenu.getCraftSlots());
-                    if (removed <= 0) {
-                        return;
-                    }
+                    player.getInventory().clearOrCountMatchingItems(stack -> stack.is(bottled), 1, player.inventoryMenu.getCraftSlots());
                 }
                 ItemHandlerHelper.giveItemToPlayer(player, new ItemStack(Items.GLASS_BOTTLE));
-            }
-            BlockPos spawnPos = BlockPos.containing(x, y + 1.0, z);
-            Entity spawned = EnemyexpansionModEntities.FLUTTERFLY.get().spawn(serverLevel, spawnPos, MobSpawnType.MOB_SUMMONED);
-            if (spawned != null) {
-                spawned.setDeltaMovement(0.0, 0.0, 0.0);
+            } else if (!tryReleaseFlutterfly(serverLevel, spawnPos)) {
+                return;
             }
             playServerSound(serverLevel, spawnPos, SOUND_BOTTLE_EMPTY, SoundSource.NEUTRAL, 1.0F, 1.0F);
         }
@@ -247,29 +245,22 @@ public final class ItemAndInteractProceduresMixin {
             if (!(world instanceof ServerLevel serverLevel) || entity == null || sourceentity == null) {
                 return;
             }
-            Item bottled = EnemyexpansionModItems.BOTTLED_FLUTTERFLY.get();
-            if (sourceentity instanceof Player player) {
-                if (!player.getAbilities().instabuild) {
-                    if (player.getMainHandItem().is(bottled)) {
-                        player.getMainHandItem().shrink(1);
-                    } else if (player.getOffhandItem().is(bottled)) {
-                        player.getOffhandItem().shrink(1);
-                    } else {
-                        return;
-                    }
-                }
-            } else if (sourceentity instanceof LivingEntity attackerLiving && attackerLiving.getMainHandItem().is(bottled)) {
-                attackerLiving.getMainHandItem().shrink(1);
-            } else {
+            if (!(sourceentity instanceof LivingEntity attacker)) {
                 return;
             }
-
-            BlockPos pos = BlockPos.containing(x, y, z);
-            serverLevel.levelEvent(2001, pos, Block.getId(Blocks.GLASS.defaultBlockState()));
-            Entity spawned = EnemyexpansionModEntities.FLUTTERFLY.get().spawn(serverLevel, pos, MobSpawnType.MOB_SUMMONED);
-            if (spawned != null) {
-                spawned.setDeltaMovement(0.0, 0.0, 0.0);
+            Item bottled = EnemyexpansionModItems.BOTTLED_FLUTTERFLY.get();
+            ItemStack held = attacker.getMainHandItem();
+            if (!held.is(bottled) && attacker instanceof Player) {
+                held = attacker.getOffhandItem();
             }
+            BlockPos pos = BlockPos.containing(x, y, z);
+            if (!held.is(bottled) || !tryReleaseFlutterfly(serverLevel, pos)) {
+                return;
+            }
+            if (!(attacker instanceof Player player) || !player.getAbilities().instabuild) {
+                held.shrink(1);
+            }
+            serverLevel.levelEvent(2001, pos, Block.getId(Blocks.GLASS.defaultBlockState()));
             if (entity instanceof LivingEntity targetLiving && targetLiving.isAlive()) {
                 targetLiving.addEffect(new MobEffectInstance(MobEffects.HEAL, 1, 0, false, false));
                 targetLiving.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 210, 0, false, false));
@@ -395,7 +386,7 @@ public final class ItemAndInteractProceduresMixin {
 
     /**
      * 修复 TarantulaRideProcedure：仅服务端执行，校验当前交互手黄蜂胸（MCR-23），
-     * 使用 heal(2.0F) 替代直接 setHealth，单次服务端音效，安全授予进度（MCR-31）。
+     * 使用 heal(2.0F) 替代直接 setHealth，单次服务端音效，进度在实际骑乘成功后授予。
      */
     @Mixin(value = TarantulaRideProcedure.class, remap = false)
     public static abstract class TarantulaRideProcedureMixin {
@@ -431,24 +422,9 @@ public final class ItemAndInteractProceduresMixin {
                 living.heal(2.0F);
             }
 
-            boolean ownedBySource = entity instanceof TamableAnimal tamable
-                    && sourceentity instanceof LivingEntity ownerLiving
-                    && tamable.isOwnedBy(ownerLiving);
-            if (serverLevel.isDay() && ownedBySource) {
-                sourceentity.startRiding(entity);
-            }
-            if (!ownedBySource) {
-                if (serverLevel.getRandom().nextDouble() < 0.2) {
-                    serverLevel.sendParticles(ParticleTypes.HEART, entity.getX(), entity.getY(), entity.getZ(), 8, 0.0, 0.2, 0.0, 0.1);
-                    if (entity instanceof TamableAnimal toTame && sourceentity instanceof Player owner) {
-                        toTame.tame(owner);
-                    }
-                } else {
-                    serverLevel.sendParticles(ParticleTypes.SMOKE, entity.getX(), entity.getY(), entity.getZ(), 8, 0.0, 0.2, 0.0, 0.1);
-                }
-            }
-
-            EeBugFixHelper.grantAdvancementSafely(sourceentity, "enemyexpansion:tarancher");
+            // 狼蛛继承自蜘蛛，喂食只治疗，不建立驯服关系。
+            serverLevel.sendParticles(ParticleTypes.HAPPY_VILLAGER, entity.getX(), entity.getY(), entity.getZ(),
+                    5, 0.3, 0.2, 0.3, 0.0);
         }
     }
 
@@ -533,8 +509,7 @@ public final class ItemAndInteractProceduresMixin {
                                 && candidate.isAlive()
                                 && !EeBugFixHelper.isCreativeOrSpectator(candidate)
                 )) {
-                    target.setDeltaMovement(vx, 0.65, vz);
-                    target.hurtMarked = true;
+                    applyTrollKnockback(target, vx, vz);
                 }
             });
         }

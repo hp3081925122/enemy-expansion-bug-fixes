@@ -1,9 +1,8 @@
 package com.hp.enemyexpansionbugfix.mixin.client;
 
+import com.hp.enemyexpansionbugfix.client.EeClientRenderHelper;
 import com.hp.enemyexpansionbugfix.config.EeBugFixConfig;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.HumanoidModel;
-import net.minecraft.client.model.geom.EntityModelSet;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
@@ -26,7 +25,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class ArmorBakeLayerCacheMixin {
 
     @Unique
-    private EntityModelSet eeBugFix$cachedModelSet;
+    private int eeBugFix$cachedGeneration;
 
     @Unique
     private HumanoidModel<?> eeBugFix$cachedArmorModel;
@@ -43,8 +42,7 @@ public abstract class ArmorBakeLayerCacheMixin {
         if (!EeBugFixConfig.isClientRenderOptimizationEnabled()) {
             return;
         }
-        EntityModelSet currentSet = Minecraft.getInstance().getEntityModels();
-        if (this.eeBugFix$cachedArmorModel != null && this.eeBugFix$cachedModelSet == currentSet) {
+        if (this.eeBugFix$cachedArmorModel != null && this.eeBugFix$cachedGeneration == EeClientRenderHelper.getModelGeneration()) {
             HumanoidModel<?> cached = this.eeBugFix$cachedArmorModel;
             cached.crouching = livingEntity.isShiftKeyDown();
             cached.riding = original.riding;
@@ -67,7 +65,7 @@ public abstract class ArmorBakeLayerCacheMixin {
         }
         HumanoidModel<?> built = cir.getReturnValue();
         if (built != null && built != this.eeBugFix$cachedArmorModel) {
-            this.eeBugFix$cachedModelSet = Minecraft.getInstance().getEntityModels();
+            this.eeBugFix$cachedGeneration = EeClientRenderHelper.getModelGeneration();
             this.eeBugFix$cachedArmorModel = built;
         }
     }

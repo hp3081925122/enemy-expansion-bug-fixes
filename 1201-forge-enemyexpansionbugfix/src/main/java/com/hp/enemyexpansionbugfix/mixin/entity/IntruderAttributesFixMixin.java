@@ -1,6 +1,6 @@
 package com.hp.enemyexpansionbugfix.mixin.entity;
 
-import com.hp.enemyexpansionbugfix.config.EeBugFixConfig;
+import com.hp.enemyexpansionbugfix.helper.EeEntityRegistrationHelper;
 import net.mcreator.enemyexpansion.entity.IntruderEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -17,7 +17,7 @@ public abstract class IntruderAttributesFixMixin {
 
     @Inject(method = "createAttributes", at = @At("RETURN"))
     private static void ee$clampKnockbackResistance(CallbackInfoReturnable<AttributeSupplier.Builder> cir) {
-        if (!EeBugFixConfig.isEntityAndAiFixesEnabled()) {
+        if (!EeEntityRegistrationHelper.ENTITY_FIXES_AT_STARTUP) {
             return;
         }
         AttributeSupplier.Builder builder = cir.getReturnValue();

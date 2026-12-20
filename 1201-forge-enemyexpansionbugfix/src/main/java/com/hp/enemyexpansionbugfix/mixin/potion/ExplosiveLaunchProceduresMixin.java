@@ -91,8 +91,7 @@ public final class ExplosiveLaunchProceduresMixin {
             if (!(world instanceof ServerLevel serverLevel) || entity == null || !entity.isAlive() || entity.isRemoved()) {
                 return;
             }
-            Integer cachedAmp = EeBugFixHelper.EXPIRING_EFFECT_AMPLIFIER.get();
-            int amp = cachedAmp != null ? cachedAmp : -1;
+            int amp = entity instanceof EeBugFixHelper.EffectTick tick ? tick.eeBugFix$expiringLaunchAmplifier() : -1;
             if (amp < 0 && entity instanceof LivingEntity living) {
                 MobEffectInstance inst = living.getEffect(EnemyexpansionModMobEffects.EXPLOSIVE_LAUNCH.get());
                 if (inst != null) {

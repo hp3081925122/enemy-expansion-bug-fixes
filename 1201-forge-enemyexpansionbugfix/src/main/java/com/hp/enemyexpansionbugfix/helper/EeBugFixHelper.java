@@ -1,5 +1,6 @@
 package com.hp.enemyexpansionbugfix.helper;
 
+import com.hp.enemyexpansionbugfix.EnemyExpansionBugFixMod;
 import com.hp.enemyexpansionbugfix.config.EeBugFixConfig;
 import net.minecraft.advancements.Advancement;
 import net.minecraft.advancements.AdvancementProgress;
@@ -12,8 +13,6 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.AABB;
-import net.minecraft.world.scores.PlayerTeam;
-import net.minecraft.world.scores.Scoreboard;
 
 import javax.annotation.Nullable;
 import java.util.Collections;
@@ -23,18 +22,18 @@ import java.util.WeakHashMap;
 
 /**
  * 跨模块共享运行时工具：延迟队列停服清理回调、安全进度授予、自然到期状态传递、
- * 召唤密度上限检测、安全药水续期/移除与 Silverfriends 队伍工具。
+ * 召唤密度上限检测、安全药水续期/移除与生成结果校验。
  */
 public final class EeBugFixHelper {
 
     /** 停服时清理 EnemyexpansionMod.workQueue 的回调 */
     public static volatile Runnable clearWorkQueueCallback;
 
-    /** 标记当前是否正处于 LivingEntity#tickEffects 自然到期调用链中（MCR-25） */
-    public static final ThreadLocal<Boolean> NATURAL_EXPIRY_CONTEXT = ThreadLocal.withInitial(() -> Boolean.FALSE);
-
-    /** 记录自然到期瞬间 ExplosiveLaunch 等效果的真实 amplifier，修复原版先删 map 导致反查恒为 0 的缺陷 */
-    public static final ThreadLocal<Integer> EXPIRING_EFFECT_AMPLIFIER = ThreadLocal.withInitial(() -> -1);
+    /** 按实体暂存本刻的效果，避免修改正在迭代的效果表或把嵌套清除当作到期。 */
+    public interface EffectTick {
+        void eeBugFix$deferWeakness();
+        int eeBugFix$expiringLaunchAmplifier();
+    }
 
     /** 标记当前是否正在重写 Enemy Expansion 的刷怪谓词，避免在 SpawnPlacements.<clinit> 阶段访问尚未初始化的 Mixin 静态字段 */
     public static final ThreadLocal<Boolean> REWRITING_SPAWN_PLACEMENT = ThreadLocal.withInitial(() -> Boolean.FALSE);
@@ -91,6 +90,20 @@ public final class EeBugFixHelper {
             return false;
         }
         return TRANSFORMED_OR_NUKED_ENTITIES.add(entity);
+    }
+
+    public static void releaseOneShotLock(Entity entity) {
+        TRANSFORMED_OR_NUKED_ENTITIES.remove(entity);
+    }
+
+    /** 生成函数返回实体并不保证它通过了加入世界事件。 */
+    public static boolean hasJoinedLevel(ServerLevel level, @Nullable Entity entity) {
+        if (entity != null && entity.level() == level && entity.isAddedToWorld() && !entity.isRemoved()) {
+            return true;
+        }
+        EnemyExpansionBugFixMod.LOGGER.debug("Spawn did not join level {}, preserving original entity or item: {}",
+                level.dimension().location(), entity);
+        return false;
     }
 
     public static boolean isOneShotLocked(@Nullable Entity entity) {
@@ -161,24 +174,6 @@ public final class EeBugFixHelper {
         }
         if (entity.hasEffect(effect)) {
             entity.removeEffect(effect);
-        }
-    }
-
-    /**
-     * 直接使用 Scoreboard Java API 将实体加入 Silverfriends 队伍，取代原模组 entity=null 静默失败的 mcfunction（MCR-34）。
-     */
-    public static void joinSilverfriendsTeam(ServerLevel level, @Nullable Entity entity) {
-        if (level == null || entity == null || !entity.isAlive()) {
-            return;
-        }
-        Scoreboard scoreboard = level.getScoreboard();
-        PlayerTeam team = scoreboard.getPlayerTeam("Silverfriends");
-        if (team == null) {
-            team = scoreboard.addPlayerTeam("Silverfriends");
-        }
-        String entryName = entity.getScoreboardName();
-        if (scoreboard.getPlayersTeam(entryName) != team) {
-            scoreboard.addPlayerToTeam(entryName, team);
         }
     }
 
